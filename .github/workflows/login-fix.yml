@@ -11,7 +11,12 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    # GitHub gives up after 15 minutes without a free Mac, so three kinds are asked. The first to finish publishes.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-15, macos-26-intel]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -45,7 +50,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: SideStore-Login-Fix
+          name: SideStore-Login-Fix-${{ matrix.mac }}
           path: |
             SideStore.ipa
             SideStore.ipa.sha256
@@ -54,7 +59,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view login-fix -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
-            gh release create login-fix -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "SideStore mit Login-Fix (inoffiziell)" --notes-file patches/README.md
+          body() { gh release view login-fix -R "$GITHUB_REPOSITORY" --json body -q .body 2> /dev/null; }
+          if body | grep -qF "$GITHUB_SHA"; then echo "Another Mac was faster"; exit 0; fi
+          { cat patches/README.md; printf '\nCommit: %s\n' "$GITHUB_SHA"; } > notes.md
+          title="SideStore mit Login-Fix (inoffiziell)"
+          if body > /dev/null; then
+            gh release edit login-fix -R "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md
+          else
+            gh release create login-fix -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
+          fi
           gh release upload login-fix SideStore.ipa SideStore.ipa.sha256 --clobber -R "$GITHUB_REPOSITORY"
