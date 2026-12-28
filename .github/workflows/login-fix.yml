@@ -1,0 +1,60 @@
+# Builds the official SideStore with the changes for signing in, see patches/README.md.
+name: SideStore mit Login-Fix
+
+on:
+  push:
+    branches: [login-fix]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Apply the fix to SideSign
+        run: |
+          git -C Dependencies/SideSign apply "$PWD/patches/sidesign-pr15-20970.patch"
+          git -C Dependencies/SideSign diff --stat
+
+      - name: Tools
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+          brew install ldid
+
+      - name: Build
+        run: make -B build fakesign ipa
+
+      - name: Check the IPA
+        run: |
+          unzip -q SideStore.ipa -d "$RUNNER_TEMP/ipa"
+          app="$RUNNER_TEMP/ipa/Payload/SideStore.app"
+          for text in X-Apple-Client-App-Name X-Apple-I-Client-Bundle-Id C02000000000; do
+            grep -raqF "$text" "$app" || { echo "::error::$text is missing"; exit 1; }
+          done
+          plutil -p "$app/Info.plist" | grep -E "CFBundleIdentifier|CFBundleShortVersionString|MinimumOSVersion"
+          shasum -a 256 SideStore.ipa | tee SideStore.ipa.sha256
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SideStore-Login-Fix
+          path: |
+            SideStore.ipa
+            SideStore.ipa.sha256
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view login-fix -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+            gh release create login-fix -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "SideStore mit Login-Fix (inoffiziell)" --notes-file patches/README.md
+          gh release upload login-fix SideStore.ipa SideStore.ipa.sha256 --clobber -R "$GITHUB_REPOSITORY"
