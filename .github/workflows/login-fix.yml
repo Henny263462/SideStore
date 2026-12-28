@@ -36,16 +36,8 @@ jobs:
           brew install ldid
 
       - name: Build
-        run: make -B build fakesign ipa
-
-      - name: Check the IPA
         run: |
-          unzip -q SideStore.ipa -d "$RUNNER_TEMP/ipa"
-          app="$RUNNER_TEMP/ipa/Payload/SideStore.app"
-          for text in X-Apple-Client-App-Name X-Apple-I-Client-Bundle-Id C02000000000; do
-            grep -raqF "$text" "$app" || { echo "::error::$text is missing"; exit 1; }
-          done
-          plutil -p "$app/Info.plist" | grep -E "CFBundleIdentifier|CFBundleShortVersionString|MinimumOSVersion"
+          make -B build fakesign ipa
           shasum -a 256 SideStore.ipa | tee SideStore.ipa.sha256
 
       - uses: actions/upload-artifact@v7
@@ -54,6 +46,16 @@ jobs:
           path: |
             SideStore.ipa
             SideStore.ipa.sha256
+
+      - name: Check the IPA
+        run: |
+          unzip -q SideStore.ipa -d "$RUNNER_TEMP/ipa"
+          app="$RUNNER_TEMP/ipa/Payload/SideStore.app"
+          for text in X-Apple-Client-App-Name X-Apple-I-Client-Bundle-Id; do
+            grep -raqF "$text" "$app" || { echo "::error::$text is missing"; exit 1; }
+          done
+          python3 patches/check_serial.py "$app/SideStore"
+          plutil -p "$app/Info.plist" | grep -E "CFBundleIdentifier|CFBundleShortVersionString|MinimumOSVersion"
 
       - name: Release
         env:
